@@ -11,10 +11,10 @@ from ..config.report_formats import get_screenshot_targets, load_report_format_c
 from ..core.artifacts import cleanup_files
 from ..core.logging import configure_logging, get_logger
 from ..data.market_data import fetch_all_data
+from ..delivery.kakao_package import save_kakao_package
 from ..delivery.notifier import send_telegram_report
 from ..reporting.generator import generate_html_report, generate_telegram_summary
 from ..reporting.screenshots import capture_screenshots
-
 
 load_dotenv()
 configure_logging()
@@ -41,6 +41,22 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default="Global",
         help="Market context override (KR/US). Global uses time-based auto mode.",
+    )
+    parser.add_argument(
+        "--kakao-package",
+        action="store_true",
+        help=(
+            "Also save the summary text and images as a KakaoTalk posting "
+            "package under outbox/<date>_<mode>/ for windows/kakao_post.py "
+            "to post to the open chat at 09:00/16:00 KST. Does not change "
+            "the Telegram flow."
+        ),
+    )
+    parser.add_argument(
+        "--kakao-outbox",
+        type=str,
+        default="outbox",
+        help="Directory for KakaoTalk posting packages (default: outbox).",
     )
     return parser
 
@@ -71,6 +87,19 @@ async def main(argv: list[str] | None = None) -> int:
     )
 
     try:
+        if args.kakao_package:
+            try:
+                package_dir = save_kakao_package(
+                    telegram_summary,
+                    mode,
+                    image_paths=screenshot_paths,
+                    outbox_dir=Path(args.kakao_outbox),
+                )
+                logger.info("KakaoTalk package saved to %s", package_dir)
+            except Exception:
+                # Package saving must never block the Telegram report.
+                logger.exception("Failed to save KakaoTalk package")
+
         telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN")
         telegram_chat_id = os.environ.get("TELEGRAM_CHAT_ID")
 
